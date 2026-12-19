@@ -1,0 +1,6 @@
+build/
+debug.keystore
+app/src/main/assets/
+*.iml
+.idea/
+.gradle/
