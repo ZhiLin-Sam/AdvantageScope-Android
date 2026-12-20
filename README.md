@@ -15,6 +15,15 @@ of AdvantageScope's `lite/lite_server.py`) and loads the Lite web app from `127.
 - Local log file picker (`File` > `Open Log...`) using Android's Storage Access Framework
 - `File` > `Set Robot Address...` for live robot connections (defaults to the page host)
 - Android WebView file chooser, JS alert/confirm/prompt dialogs, and external link handling
+- Phone layout for narrow screens: slide-out sidebar drawer with scrim and a menu button,
+  larger touch targets, and balanced light/dark surfaces
+- Dark mode follows the Android system setting, including the system status/navigation bars;
+  explicit Light/Dark choices in AdvantageScope preferences are also respected
+- Drag fields from the sidebar on a touchscreen; the drawer closes automatically when a drag starts
+
+The AdvantageScope changes live in the fork's `android-lite` branch. They are intentionally
+small and scoped to `html.android-app` user-agent detection so they can be rebased on newer
+upstream releases and do not affect desktop or browser Lite builds.
 
 ## Limitations
 

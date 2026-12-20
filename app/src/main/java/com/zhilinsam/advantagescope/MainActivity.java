@@ -2,15 +2,22 @@ package com.zhilinsam.advantagescope;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.UiModeManager;
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
 import android.util.Log;
+import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowInsetsController;
 import android.webkit.ConsoleMessage;
+import android.webkit.JavascriptInterface;
 import android.webkit.JsPromptResult;
 import android.webkit.JsResult;
 import android.webkit.ValueCallback;
@@ -50,9 +57,11 @@ public class MainActivity extends Activity {
             return;
         }
 
+        boolean systemDark = isSystemDarkMode();
         webView = new WebView(this);
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Color.WHITE);
+        root.setBackgroundColor(backgroundColor(systemDark));
+        webView.setBackgroundColor(backgroundColor(systemDark));
         root.addView(
             webView,
             new FrameLayout.LayoutParams(
@@ -61,6 +70,7 @@ public class MainActivity extends Activity {
             )
         );
         setContentView(root);
+        applySystemBars(systemDark);
 
         configureWebView();
         webView.loadUrl("http://" + SERVER_HOST + ":" + port + "/");
@@ -88,11 +98,14 @@ public class MainActivity extends Activity {
         settings.setUseWideViewPort(true);
         settings.setBuiltInZoomControls(false);
         settings.setDisplayZoomControls(false);
+        settings.setSupportZoom(false);
+        settings.setTextZoom(100);
         settings.setUserAgentString(settings.getUserAgentString() + " AdvantageScopeAndroid");
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
 
         WebView.setWebContentsDebuggingEnabled(true);
-        webView.setBackgroundColor(Color.WHITE);
+        webView.setBackgroundColor(backgroundColor(isSystemDarkMode()));
+        webView.addJavascriptInterface(new AndroidBridge(), "AndroidBridge");
 
         webView.setWebViewClient(
             new WebViewClient() {
@@ -221,6 +234,81 @@ public class MainActivity extends Activity {
             return true;
         }
         return false;
+    }
+
+    private boolean isSystemDarkMode() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            UiModeManager manager = getSystemService(UiModeManager.class);
+            if (manager != null) {
+                int nightMode = manager.getNightMode();
+                if (nightMode == UiModeManager.MODE_NIGHT_YES) return true;
+                if (nightMode == UiModeManager.MODE_NIGHT_NO) return false;
+            }
+        }
+        int nightMode =
+            getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        return nightMode == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    private static int backgroundColor(boolean dark) {
+        return dark ? Color.rgb(0x17, 0x1a, 0x1f) : Color.WHITE;
+    }
+
+    @SuppressWarnings("deprecation")
+    private void applySystemBars(boolean dark) {
+        Window window = getWindow();
+        int color = backgroundColor(dark);
+        window.setStatusBarColor(color);
+        window.setNavigationBarColor(color);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowInsetsController controller = window.getInsetsController();
+            if (controller != null) {
+                int appearanceMask =
+                    WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS |
+                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                controller.setSystemBarsAppearance(dark ? 0 : appearanceMask, appearanceMask);
+            }
+        } else {
+            View decorView = window.getDecorView();
+            int flags = decorView.getSystemUiVisibility();
+            if (dark) {
+                flags &= ~(
+                    View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR |
+                    View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+                );
+            } else {
+                flags |=
+                    View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR |
+                    View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            }
+            decorView.setSystemUiVisibility(flags);
+        }
+        if (webView != null) {
+            webView.setBackgroundColor(color);
+        }
+    }
+
+    private final class AndroidBridge {
+        @JavascriptInterface
+        public void setTheme(boolean dark) {
+            runOnUiThread(() -> applySystemBars(dark));
+        }
+
+        @JavascriptInterface
+        public boolean isSystemDark() {
+            return isSystemDarkMode();
+        }
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (webView != null) {
+            webView.evaluateJavascript(
+                "window.dispatchEvent(new Event('androidSystemThemeChange'))",
+                null
+            );
+        }
     }
 
     @Override
