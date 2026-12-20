@@ -1,0 +1,92 @@
+name: Publish APK Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Workflow run ID that produced the APK artifact"
+        required: true
+        type: string
+      tag:
+        description: "Release tag"
+        required: true
+        default: "android-v27.0.0-beta-1"
+        type: string
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Download APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: advantagescope-android-apk
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: dist
+
+      - name: Verify checksums and publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ inputs.run_id }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          APK=$(ls dist/*.apk)
+          EXPECTED=$(awk '{print $1}' dist/SHA256SUMS)
+          ACTUAL=$(sha256sum "$APK" | awk '{print $1}')
+          if [ "$EXPECTED" != "$ACTUAL" ]; then
+            echo "APK checksum mismatch: expected $EXPECTED, got $ACTUAL" >&2
+            exit 1
+          fi
+          (cd dist && sha256sum "$(basename "$APK")" > SHA256SUMS)
+
+          SOURCE_SHA=$(gh api repos/ZhiLin-Sam/AdvantageScope/commits/android-lite --jq .sha)
+          UPSTREAM_SHA=$(gh api repos/Mechanical-Advantage/AdvantageScope/commits/main --jq .sha)
+          WRAPPER_SHA=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+
+          cat > dist/BUILD-INFO.txt <<EOF
+          AdvantageScope Lite Android 27.0.0-beta-1
+          Build: GitHub Actions run ${RUN_ID} (https://github.com/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID})
+          Upstream source: Mechanical-Advantage/AdvantageScope @ ${UPSTREAM_SHA}
+          Fork (Android hooks): ZhiLin-Sam/AdvantageScope @ android-lite ${SOURCE_SHA}
+          Android wrapper: ZhiLin-Sam/AdvantageScope-Android @ main ${WRAPPER_SHA}
+          APK SHA-256: ${ACTUAL}
+          Signing: debug keystore (not for Play Store distribution)
+          License: BSD-3-Clause (see LICENSE asset)
+          EOF
+
+          gh api repos/Mechanical-Advantage/AdvantageScope/contents/LICENSE --jq .content \
+            | base64 -d > dist/LICENSE
+
+          cat > release-notes.md <<EOF
+          Prebuilt **AdvantageScope Lite for Android** APK (27.0.0-beta-1).
+
+          - Upstream source: \`Mechanical-Advantage/AdvantageScope\` @ \`${UPSTREAM_SHA}\`
+          - Lite Android hooks branch: \`ZhiLin-Sam/AdvantageScope\` @ \`android-lite\` (\`${SOURCE_SHA}\`)
+          - Android wrapper source: \`ZhiLin-Sam/AdvantageScope-Android\` @ \`main\` (\`${WRAPPER_SHA}\`)
+          - Built by GitHub Actions run [${RUN_ID}](https://github.com/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID})
+          - License: BSD-3-Clause (see \`LICENSE\` asset)
+
+          This build embeds the Lite web app and local HTTP server in a single APK. It works offline,
+          uses a slide-out sidebar on phones, follows the Android light/dark setting, and supports
+          local log files through Android's file picker. The APK is debug-signed, so treat it as a
+          test build rather than a Play Store release.
+          EOF
+
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "AdvantageScope Lite Android 27.0.0-beta-1" \
+              --notes-file release-notes.md
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease \
+              --title "AdvantageScope Lite Android 27.0.0-beta-1" \
+              --notes-file release-notes.md
+          fi
+
+          gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
