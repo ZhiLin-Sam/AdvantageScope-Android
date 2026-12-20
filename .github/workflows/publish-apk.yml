@@ -74,9 +74,13 @@ jobs:
           - License: BSD-3-Clause (see \`LICENSE\` asset)
 
           This build embeds the Lite web app and local HTTP server in a single APK. It works offline,
-          uses a slide-out sidebar on phones, follows the Android light/dark setting, and supports
-          local log files through Android's file picker. The APK is debug-signed, so treat it as a
-          test build rather than a Play Store release.
+          adapts between phone drawer and tablet docked layouts, switches to a compact layout in short
+          landscape windows, and follows the Android light/dark setting. Touch and stylus gestures
+          include one-finger panning, two-finger pinch zoom (line graph, 2D field, timeline), tap-to-select
+          time, resizable sidebar/controls handles, and stylus hover readouts. The **Android & Touch**
+          section in Preferences provides layout, interface scale, compact landscape, pinch zoom, and
+          stylus hover options. The APK is debug-signed, so treat it as a test build rather than a Play
+          Store release; uninstall an older CI test build first if Android reports a signature mismatch.
           EOF
 
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then

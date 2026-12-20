@@ -30,6 +30,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -53,8 +54,8 @@ final class LiteServer {
     private final List<File> logRoots = new ArrayList<>();
     private final Object assetIndexLock = new Object();
 
-    private ServerSocket serverSocket;
-    private ExecutorService executor;
+    private volatile ServerSocket serverSocket;
+    private volatile ExecutorService executor;
     private volatile int port = -1;
     private volatile String assetIndexCache = null;
 
@@ -106,21 +107,30 @@ final class LiteServer {
             selectedPort = bound.getLocalPort();
         }
 
-        serverSocket = bound;
+        ServerSocket listener = bound;
+        serverSocket = listener;
         port = selectedPort;
-        executor = Executors.newCachedThreadPool(r -> {
+        ExecutorService workers = Executors.newCachedThreadPool(r -> {
             Thread thread = new Thread(r, "LiteServerWorker");
             thread.setDaemon(true);
             return thread;
         });
+        executor = workers;
 
         Thread acceptThread = new Thread(() -> {
-            while (!serverSocket.isClosed()) {
+            while (!listener.isClosed()) {
                 try {
-                    Socket client = serverSocket.accept();
-                    executor.execute(() -> handleClient(client));
+                    Socket client = listener.accept();
+                    try {
+                        workers.execute(() -> handleClient(client));
+                    } catch (RejectedExecutionException e) {
+                        try {
+                            client.close();
+                        } catch (IOException ignored) {
+                        }
+                    }
                 } catch (IOException e) {
-                    if (!serverSocket.isClosed()) {
+                    if (!listener.isClosed()) {
                         Log.w(TAG, "Accept failed", e);
                     }
                 }
@@ -133,16 +143,18 @@ final class LiteServer {
     }
 
     void stop() {
-        if (serverSocket != null) {
+        ServerSocket socket = serverSocket;
+        serverSocket = null;
+        if (socket != null) {
             try {
-                serverSocket.close();
+                socket.close();
             } catch (IOException ignored) {
             }
-            serverSocket = null;
         }
-        if (executor != null) {
-            executor.shutdownNow();
-            executor = null;
+        ExecutorService workers = executor;
+        executor = null;
+        if (workers != null) {
+            workers.shutdownNow();
         }
         port = -1;
     }
