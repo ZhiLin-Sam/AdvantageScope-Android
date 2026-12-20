@@ -46,6 +46,10 @@ export ASCOPE_LITE_STATIC=/path/to/AdvantageScope/lite/static
 
 The output is `build/AdvantageScope-27.0.0-beta-1-android.apk`.
 
+The `Build Android APK` GitHub Actions workflow can also build the APK on a clean runner.
+Run it manually from the Actions tab; it checks out the fork's `android-lite` branch and
+uploads the APK and `SHA256SUMS` as workflow artifacts.
+
 ## License
 
 The Android wrapper is distributed under the same BSD-3-Clause license as AdvantageScope.
