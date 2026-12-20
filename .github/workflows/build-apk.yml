@@ -1,0 +1,79 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout Android wrapper
+        uses: actions/checkout@v4
+
+      - name: Checkout AdvantageScope Lite fork
+        uses: actions/checkout@v4
+        with:
+          repository: ZhiLin-Sam/AdvantageScope
+          ref: android-lite
+          path: AdvantageScope
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: AdvantageScope/package-lock.json
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android platform and build tools
+        run: yes | sdkmanager "platforms;android-35" "build-tools;35.0.0" > /dev/null
+
+      - name: Install Emscripten 7.0.1
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          cd "$RUNNER_TEMP/emsdk"
+          ./emsdk install 7.0.1
+          ./emsdk activate 7.0.1
+
+      - name: Install AdvantageScope dependencies
+        working-directory: AdvantageScope
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          YOUTUBE_DL_SKIP_DOWNLOAD: "true"
+        run: npm ci --no-audit --no-fund
+
+      - name: Compile Lite bundle, WASM, and embedded docs
+        working-directory: AdvantageScope
+        env:
+          ASCOPE_DISTRIBUTION: LITE
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          npm run wasm:compile
+          npm run compile
+          npm run docs:build-embed
+
+      - name: Build APK
+        env:
+          ASCOPE_LITE_STATIC: ${{ github.workspace }}/AdvantageScope/lite/static
+        run: |
+          ./build.sh
+          sha256sum build/AdvantageScope-27.0.0-beta-1-android.apk > build/SHA256SUMS
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: advantagescope-android-apk
+          path: |
+            build/AdvantageScope-27.0.0-beta-1-android.apk
+            build/SHA256SUMS
